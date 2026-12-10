@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>noe: schedule pods on nodes that can run their images</title>
+  <meta name="description" content="A Kubernetes mutating webhook that reads the architectures of a pod's images and constrains the pod to matching nodes, for mixed amd64 and arm64 clusters.">
+  <meta name="theme-color" content="#1f9f74">
+  <link rel="canonical" href="https://noe.runetes.dev/">
+  <link rel="icon" href="https://runetes.dev/assets/rune.svg" type="image/svg+xml">
+  <link rel="preload" href="https://runetes.dev/assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="https://runetes.dev/assets/fonts.css">
+  <link rel="stylesheet" href="https://runetes.dev/assets/style.css">
+  <link rel="stylesheet" href="https://runetes.dev/assets/docs.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="noe: schedule pods on nodes that can run their images">
+  <meta property="og:description" content="A mutating webhook that sets node selection from the architectures of a pod's images.">
+  <meta property="og:url" content="https://noe.runetes.dev/">
+  <meta property="og:image" content="https://runetes.dev/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="https://runetes.dev/" aria-label="Runetes home">
+        <img src="https://runetes.dev/assets/rune.svg" alt="" width="24" height="24">
+        Runetes
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="https://runetes.dev/#writing">Writing</a>
+        <a href="https://runetes.dev/#open-source">Open source</a>
+      </nav>
+      <a class="button small" href="https://github.com/runetes/noe">GitHub</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="docs-hero">
+      <div class="wrap">
+        <div>
+          <h1>noe</h1>
+          <p class="lede">A Kubernetes mutating webhook for clusters that mix CPU architectures. It reads what each image of a new pod was built for and keeps the pod off nodes that cannot run it.</p>
+          <div class="actions">
+            <a class="button primary" href="#start">Get started</a>
+            <a class="button" href="https://github.com/runetes/noe">View the source</a>
+          </div>
+          <p class="origin">A community fork of <a href="https://github.com/adevinta/noe">adevinta/noe</a>, maintained by Runetes. MIT license.</p>
+        </div>
+        <figure class="terminal">
+          <figcaption>a pod, before and after admission</figcaption>
+<pre><span class="note"># you apply</span>
+spec:
+  containers:
+  - image: nginx
+<span class="note"># the API server stores</span>
+spec:
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  containers:
+  - image: nginx</pre>
+        </figure>
+      </div>
+    </section>
+
+    <div class="wrap docs">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#why">Why it exists</a></li>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#start">Get started</a></li>
+          <li><a href="#configure">Configure</a></li>
+          <li><a href="#steer">Choose an architecture</a></li>
+          <li><a href="#operate">Operate</a></li>
+          <li><a href="#limits">Limits</a></li>
+          <li><a href="#develop">Develop</a></li>
+        </ol>
+      </nav>
+
+      <article class="doc">
+        <section id="why">
+          <h2>Why it exists</h2>
+          <p>You add arm64 nodes to an amd64 cluster. The scheduler does not look inside images, so a pod whose image exists only for amd64 can land on an arm64 node and fail with <code>exec format error</code>. Without help, every team has to know the architectures of every image it runs, sidecars and init containers included, and write the matching <code>nodeSelector</code>.</p>
+          <p>noe asks the registry instead, when the pod is created.</p>
+        </section>
+
+        <section id="how">
+          <h2>How it works</h2>
+          <ol class="steps">
+            <li><strong>A pod is created.</strong> The API server calls noe's webhook. A pod that already has a <code>nodeName</code>, a <code>kubernetes.io/arch</code> selector or affinity, or a <code>metadata.name</code> field affinity (DaemonSet pods) keeps its architecture settings.</li>
+            <li><strong>noe reads the image manifests.</strong> It queries the registry for every container and init container, and keeps the Linux architectures common to all of them. Results are cached in memory for one hour.</li>
+            <li><strong>It picks.</strong> If the preferred architecture (<code>amd64</code> by default) is in the common set, noe sets <code>nodeSelector: kubernetes.io/arch</code>. Otherwise it adds a required node affinity listing the common architectures.</li>
+            <li><strong>Or it refuses.</strong> If the images share no architecture, the pod is rejected with <code>could not find a common image architecture across all containers</code>.</li>
+          </ol>
+          <p>A second part, the pod controller, watches pods. When a pod runs on a node whose OS and architecture one of its images does not offer, and the pod declares no architecture of its own, the controller deletes it so that its owner recreates it through the webhook.</p>
+          <div class="aside"><p><strong>The controller deletes pods.</strong> A pod with no owner is not recreated. It skips pods that are already <code>Ready</code>, except StatefulSet pods, which it checks on every update. There is no flag to turn it off.</p></div>
+          <p>To reach private images, noe tries these credentials in order: the pod's <code>imagePullSecrets</code>, kubelet credential provider plugins (if configured), containerd host files under <code>/etc/containerd</code>, the first Docker config file it can read on the node, then anonymous access. Read <a href="#limits">Limits</a> before relying on this.</p>
+        </section>
+
+        <section id="start">
+          <h2>Get started</h2>
+          <p>You need a cluster with <a href="https://cert-manager.io/docs/installation/">cert-manager</a> installed (the chart creates a self-signed <code>Issuer</code> for the webhook certificate), Helm, Docker with Buildx, and a registry your cluster can pull from.</p>
+          <p>No image or chart repository is published for this fork. Build the image and install the chart from a clone:</p>
+<pre><code><span class="prompt">$ </span>git clone https://github.com/runetes/noe
+<span class="prompt">$ </span>cd noe
+<span class="prompt">$ </span>docker buildx build --platform linux/amd64,linux/arm64 \
+    -t registry.example.com/noe:v1 --push .
+<span class="prompt">$ </span>helm upgrade --install noe ./charts/noe \
+    --namespace noe --create-namespace \
+    --set image.registry=registry.example.com \
+    --set image.repository=noe \
+    --set image.tag=v1</code></pre>
+          <p>By default the chart mounts <code>/var/lib/kubelet/config.json</code> from the node as a file. If your nodes do not have it, noe's pod does not start: add <code>--set 'dockerConfigPathCandidates=null'</code>.</p>
+          <h3>Check that it works</h3>
+          <p>A server-side dry run goes through admission webhooks without creating the pod:</p>
+<pre><code><span class="prompt">$ </span>kubectl -n noe rollout status deployment/noe
+<span class="prompt">$ </span>kubectl run probe --image=nginx --dry-run=server \
+    -o jsonpath='{.spec.nodeSelector}'
+{"kubernetes.io/arch":"amd64"}</code></pre>
+          <p>An empty result means the pod was admitted unchanged. See <a href="#operate">failure modes</a>.</p>
+        </section>
+
+        <section id="configure">
+          <h2>Configure</h2>
+          <h3>Flags and chart values</h3>
+          <div class="table">
+            <table>
+              <thead><tr><th scope="col">Flag and default</th><th scope="col">Chart value</th><th scope="col">What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>--preferred-arch</code> <code>amd64</code></td><td>not exposed</td><td>Architecture to select when all images offer it.</td></tr>
+                <tr><td><code>--cluster-schedulable-archs</code> empty</td><td><code>schedulableArchitectures</code></td><td>Comma-separated list. Other architectures are ignored. Empty allows all. If set, it must contain the preferred architecture or noe exits.</td></tr>
+                <tr><td><code>--system-os</code> <code>linux</code></td><td>not exposed</td><td>The one OS whose image platforms count.</td></tr>
+                <tr><td><code>--registry-proxies</code> empty</td><td><code>proxies</code></td><td>Query a mirror instead of a registry, as <code>docker.io=mirror.example.com</code>. The pod's image reference is not changed.</td></tr>
+                <tr><td><code>--private-registries</code> empty</td><td><code>privateRegistries</code></td><td>Registry host patterns for which anonymous access is not attempted.</td></tr>
+                <tr><td><code>--match-node-labels</code> empty</td><td><code>matchNodeLabels</code> (ignored)</td><td>Pod label keys to copy into node selection. The chart accepts the value but does not pass the flag.</td></tr>
+                <tr><td><code>--image-credential-provider-bin-dir</code> empty</td><td><code>kubeletConfig.binDir</code></td><td>Directory of kubelet credential provider plugins.</td></tr>
+                <tr><td><code>--image-credential-provider-config</code> empty</td><td><code>kubeletConfig.configDir</code> and <code>.config</code></td><td>Plugin configuration file. Plugins are used only when both this and the directory are set.</td></tr>
+                <tr><td><code>--leader-elect</code> <code>false</code></td><td><code>ha.enabled</code></td><td>Run the pod controller on one replica only.</td></tr>
+                <tr><td><code>--metrics-addr</code> <code>:8080</code></td><td>not exposed</td><td>Prometheus endpoint.</td></tr>
+                <tr><td><code>--health-probe-addr</code> <code>:8081</code></td><td>not exposed</td><td><code>/healthz</code> and <code>/readyz</code>.</td></tr>
+                <tr><td><code>--cert-dir</code> <code>./</code></td><td>not exposed</td><td>Where the TLS certificate and key are read. The webhook listens on 8443.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Other chart values</h3>
+          <div class="table">
+            <table>
+              <thead><tr><th scope="col">Value and default</th><th scope="col">What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>image.registry</code> <code>ghcr.io</code><br><code>image.repository</code> <code>runetes/noe</code><br><code>image.tag</code> <code>latest</code></td><td>Image to run. Override all three, nothing is published at the default.</td></tr>
+                <tr><td><code>ha.enabled</code> <code>false</code></td><td>Two replicas, leader election, a PodDisruptionBudget with <code>minAvailable: 1</code> and preferred anti-affinity across hosts.</td></tr>
+                <tr><td><code>dockerConfigPathCandidates</code> <code>[/var/lib/kubelet/config.json]</code></td><td>Node files mounted into noe. Each must exist on the node.</td></tr>
+                <tr><td><code>containerdConfigPathCandidates</code> <code>[/etc/containerd]</code></td><td>Node directories mounted into noe. It only reads <code>/etc/containerd</code>.</td></tr>
+                <tr><td><code>deployment</code>, <code>pod</code>, <code>serviceaccount</code>, <code>issuer</code>, <code>certificate</code>, <code>mutatingwebhookconfiguration</code>, <code>clusterrole</code>, <code>clusterrolebinding</code></td><td>Each takes <code>labels</code> and <code>annotations</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The chart's ClusterRole lets noe read nodes and every Secret in the cluster, delete pods, and write events and leases. The webhook covers pods in all namespaces and uses <code>failurePolicy: Ignore</code>.</p>
+        </section>
+
+        <section id="steer">
+          <h2>Choose an architecture per pod</h2>
+          <p>Set the <code>arch.noe.runetes.dev/preferred</code> label on the pod template to override <code>--preferred-arch</code>:</p>
+<pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+        arch.noe.runetes.dev/preferred: arm64
+    spec:
+      containers:
+      - name: web
+        image: nginx</code></pre>
+          <p>The pods get <code>nodeSelector: kubernetes.io/arch: arm64</code>. If one of the images has no arm64 build, the pod is admitted with an affinity for the common architectures and the API server returns the warning <code>could not select preferred arch: arm64</code>. A preference outside <code>--cluster-schedulable-archs</code> is ignored.</p>
+          <p>To decide yourself, set a <code>kubernetes.io/arch</code> node selector or affinity. noe then leaves the architecture alone.</p>
+        </section>
+
+        <section id="operate">
+          <h2>Operate</h2>
+          <h3>Logs and events</h3>
+          <p>Logs are JSON on stderr: <code>kubectl -n noe logs deployment/noe</code>. Changes to pods are recorded as events with reason <code>AutomaticNodeSelectorInjection</code>, and deletions with reason <code>PlatformMismatch</code>. For pods created by a controller, look at the events of the owner, such as the ReplicaSet.</p>
+          <h3>Metrics</h3>
+          <p>Served on port 8080 at <code>/metrics</code>. The pods carry <code>prometheus.io/scrape</code> annotations. A labelled counter appears after its first increment.</p>
+          <div class="table">
+            <table>
+              <thead><tr><th scope="col">Metric</th><th scope="col">Meaning (labels)</th></tr></thead>
+              <tbody>
+                <tr><td><code>noe_hook_arch_selector_injected_total</code></td><td>Pods constrained (<code>namespace</code>, <code>selector</code>: <code>preferred</code> or <code>affinity</code>).</td></tr>
+                <tr><td><code>noe_hook_update_skip_total</code></td><td>Pods that already chose an architecture (<code>reason</code>).</td></tr>
+                <tr><td><code>noe_hook_registry_errors_total</code></td><td>Failed image lookups at admission (<code>image</code>).</td></tr>
+                <tr><td><code>noe_hook_image_pull_secret_failed_total</code></td><td>Pull secrets that could not be read (<code>namespace</code>).</td></tr>
+                <tr><td><code>noe_hook_node_match_injections_total</code></td><td>Label constraints added (<code>namespace</code>, <code>label</code>).</td></tr>
+                <tr><td><code>noe_pods_deletion_total</code></td><td>Pods the controller tried to delete (<code>namespace</code>, <code>status</code>).</td></tr>
+                <tr><td><code>noe_images_count</code></td><td>Images seen by the controller (<code>image</code>, <code>os</code>, <code>arch</code>, <code>variant</code>).</td></tr>
+                <tr><td><code>noe_registry_requests_total</code><br><code>noe_registry_responses_total</code><br><code>noe_registry_errors_total</code></td><td>Manifest requests, responses by <code>kind</code> and <code>http_status</code>, and transport errors.</td></tr>
+                <tr><td><code>noe_registry_rate_limit_remaining</code><br><code>noe_registry_rate_limit_limit</code><br><code>noe_registry_rate_limit_window_seconds</code></td><td>Rate limit headers returned by a <code>registry</code>.</td></tr>
+                <tr><td><code>noe_registry_cache_requests_total</code><br><code>noe_registry_cache_responses_total</code></td><td>Platform cache lookups, hits and misses.</td></tr>
+                <tr><td><code>noe_webhook__count</code><br><code>noe_webhook__duration_seconds</code></td><td>Admission requests. The double underscore is in the code.</td></tr>
+                <tr><td><code>noe_http_client__count</code><br><code>noe_http_client__duration_seconds</code></td><td>Outgoing registry calls.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Failure modes</h3>
+          <div class="table">
+            <table>
+              <thead><tr><th scope="col">What you see</th><th scope="col">Cause</th></tr></thead>
+              <tbody>
+                <tr><td>Pods admitted unchanged</td><td>noe is unreachable or too slow for the API server (<code>failurePolicy: Ignore</code>), or every image lookup failed.</td></tr>
+                <tr><td>One image ignored in the choice</td><td>Its lookup failed. noe decides from the others. Watch <code>noe_hook_registry_errors_total</code>.</td></tr>
+                <tr><td>Pod rejected at creation</td><td>The images that answered share no schedulable architecture.</td></tr>
+                <tr><td>noe's pod stuck in <code>ContainerCreating</code></td><td>The certificate Secret is missing (is cert-manager running?), or a mounted node file does not exist.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="limits">
+          <h2>Limits</h2>
+          <ul>
+            <li><strong>Private images on token-based registries are not read.</strong> noe requests the bearer token without your credentials. Private repositories on registries that work this way, such as Docker Hub or GHCR, fail the lookup. Credentials only help where the registry accepts HTTP Basic on the manifest request.</li>
+            <li><strong>A single-manifest image is assumed to be <code>linux/amd64</code>.</strong> An arm64-only image published without a manifest list or image index is sent to amd64 nodes. Publish multi-platform manifests (Buildx does by default), or set the pod's architecture yourself.</li>
+            <li><strong>Existing node affinity can bypass the constraint.</strong> When noe adds an affinity, it appends a new <code>nodeSelectorTerm</code>. Terms are ORed, so a pod that already had required terms can match those instead.</li>
+            <li><strong>Private registry patterns work on hosts only.</strong> A pattern with a path, such as <code>registry.example.com/team</code>, does not match the images under that path. <code>*</code> also matches across dots.</li>
+            <li><strong>DaemonSet pods are not constrained.</strong> Their node affinity already names a node.</li>
+            <li><strong>Image changes take up to an hour to be seen</strong>, because of the cache.</li>
+          </ul>
+        </section>
+
+        <section id="develop">
+          <h2>Develop and contribute</h2>
+<pre><code><span class="prompt">$ </span>go test ./...
+<span class="prompt">$ </span>go test -tags=license -v . -run TestLicenses
+<span class="prompt">$ </span>helm template ./charts/noe -f ./charts/noe/values-test-full.yaml</code></pre>
+          <p>Some tests in <code>pkg/registry</code> call public registries, so they need network access and can fail for reasons outside your change. The test for <code>ghcr.io/runetes/noe</code> fails while that image is not published.</p>
+          <p>Read the <a href="https://github.com/runetes/noe/blob/main/CODE-CONTRIBUTIONS.md">code contribution guide</a> before opening a pull request.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <img src="https://runetes.dev/assets/rune.svg" alt="" width="32" height="32">
+        <p>Runetes comes from <b>ᚱ</b> Raidho, the rune of the journey, and <i>-netes</i>, for the platforms we ran.</p>
+      </div>
+      <ul>
+        <li><a href="https://runetes.dev/">runetes.dev</a></li>
+        <li><a href="https://github.com/runetes/noe/issues">Report an issue</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
