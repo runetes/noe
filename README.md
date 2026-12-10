@@ -1,7 +1,5 @@
 # Noe: Kubernetes Mutating Webhook for Node Architecture Selection
 
-**[Blog post announcing and explaining the effort behind Noe](https://medium.com/adevinta-tech-blog/transparently-providing-arm-nodes-to-4-000-engineers-c09c92314f2f)**
-
 Noe is a [Kubernetes mutating webhook](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/) that dynamically assigns node architectures to match the requirements of container images within a Pod. It simplifies mixed-architecture deployments (e.g. ARM and x86) by ensuring that Pods are scheduled on nodes capable of executing all their images.
 
 ![Overview diagram](/noe_global_diagram.svg)
@@ -29,7 +27,7 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 spec:
   source:
-    repoURL: https://github.com/adevinta/noe.git
+    repoURL: https://github.com/runetes/noe.git
     path: charts/noe
     targetRevision: HEAD
 ```
@@ -47,7 +45,7 @@ This section defines the Docker image details used by the deployment.
 ```yaml
 image:
   registry: ghcr.io
-  repository: adevinta/noe
+  repository: runetes/noe
   tag: latest
 ```
 
@@ -203,7 +201,7 @@ If more than one is available, Noe will select the system-defined preferred one 
 This preference can also be overridden at the Pod level by adding the label:
 ```
 labels:
-  arch.noe.adevinta.com/preferred: amd64
+  arch.noe.runetes.dev/preferred: amd64
 ```
 
 Noe will always prioritize a running Pod, so if the preference is not supported by all the containers in the Pod, the common architecture will be selected.

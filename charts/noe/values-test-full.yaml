@@ -5,7 +5,7 @@ dockerConfigPathCandidates:
 
 image:
   registry: ghcr.io
-  repository: adevinta/noe
+  repository: runetes/noe
   tag: latest
 schedulableArchitectures:
 - amd64

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/adevinta/noe/pkg/log"
+	"github.com/runetes/noe/pkg/log"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/afero"
 	"k8s.io/apimachinery/pkg/runtime"

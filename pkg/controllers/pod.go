@@ -17,10 +17,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/adevinta/noe/pkg/arch"
-	"github.com/adevinta/noe/pkg/log"
-	"github.com/adevinta/noe/pkg/registry"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/runetes/noe/pkg/arch"
+	"github.com/runetes/noe/pkg/log"
+	"github.com/runetes/noe/pkg/registry"
 	"github.com/sirupsen/logrus"
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"

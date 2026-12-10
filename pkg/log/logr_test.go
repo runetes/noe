@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adevinta/noe/pkg/log"
 	gologr "github.com/go-logr/logr"
+	"github.com/runetes/noe/pkg/log"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 )
