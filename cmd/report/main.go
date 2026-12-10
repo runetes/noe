@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/adevinta/noe/pkg/registry"
+	"github.com/runetes/noe/pkg/registry"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"

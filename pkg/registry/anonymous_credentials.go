@@ -3,7 +3,7 @@ package registry
 import (
 	"context"
 
-	"github.com/adevinta/noe/pkg/log"
+	"github.com/runetes/noe/pkg/log"
 )
 
 type AnonymousAuthenticator struct {

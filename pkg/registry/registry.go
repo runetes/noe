@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/adevinta/noe/pkg/httputils"
-	"github.com/adevinta/noe/pkg/log"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/runetes/noe/pkg/httputils"
+	"github.com/runetes/noe/pkg/log"
 	"github.com/sirupsen/logrus"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 )

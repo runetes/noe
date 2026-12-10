@@ -97,10 +97,10 @@ func TestMonitoredRoundTripperHandlesSuccessfulRequests(t *testing.T) {
 	)
 	rt.Transport = RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		assert.Equal(t, "GET", req.Method)
-		assert.Equal(t, "https://www.adevinta.com", req.URL.String())
+		assert.Equal(t, "https://www.example.com", req.URL.String())
 		return &http.Response{StatusCode: http.StatusAccepted}, nil
 	})
-	resp, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.adevinta.com", nil))
+	resp, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.example.com", nil))
 	assert.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
@@ -116,7 +116,7 @@ func TestMonitoredRoundTripperHandlesFailingRequests(t *testing.T) {
 	rt.Transport = RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, errors.New("test-error")
 	})
-	resp, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.adevinta.com", nil))
+	resp, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.example.com", nil))
 	assert.Error(t, err)
 	assert.Nil(t, resp)
 }
@@ -137,7 +137,7 @@ func TestMonitoredRoundTripper(t *testing.T) {
 		}
 		return nil, nil
 	})
-	_, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.adevinta.com", nil))
+	_, err := rt.RoundTrip(httptest.NewRequest("GET", "https://www.example.com", nil))
 	require.NoError(t, err)
 	families, err := registry.Gather()
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ func TestMonitoredRoundTripper(t *testing.T) {
 				assertPrometheusLabels(t, metric, prometheus.Labels{
 					"cached": "false",
 					"code":   "0",
-					"host":   "www.adevinta.com",
+					"host":   "www.example.com",
 				})
 				assert.EqualValues(t, 1.0, *metric.Counter.Value)
 			}
@@ -158,7 +158,7 @@ func TestMonitoredRoundTripper(t *testing.T) {
 			for _, metric := range family.Metric {
 				assertPrometheusLabels(t, metric, prometheus.Labels{
 					"cached": "false",
-					"host":   "www.adevinta.com",
+					"host":   "www.example.com",
 				})
 				assert.EqualValues(t, 1.0, metric.Histogram.GetSampleCount())
 				assert.EqualValues(t, 0.1, metric.Histogram.GetSampleSum())
@@ -181,7 +181,7 @@ func TestInstrumentHandler(t *testing.T) {
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusAccepted)
 		}),
-	).ServeHTTP(resp, httptest.NewRequest("GET", "https://www.adevinta.com", nil))
+	).ServeHTTP(resp, httptest.NewRequest("GET", "https://www.example.com", nil))
 	families, err := registry.Gather()
 	require.NoError(t, err)
 	foundFamilies := 0
@@ -193,7 +193,7 @@ func TestInstrumentHandler(t *testing.T) {
 			for _, metric := range family.Metric {
 				assertPrometheusLabels(t, metric, prometheus.Labels{
 					"code": strconv.Itoa(http.StatusAccepted),
-					"host": "www.adevinta.com",
+					"host": "www.example.com",
 				})
 				assert.EqualValues(t, 1.0, *metric.Counter.Value)
 			}
@@ -202,7 +202,7 @@ func TestInstrumentHandler(t *testing.T) {
 			for _, metric := range family.Metric {
 				assertPrometheusLabels(t, metric, prometheus.Labels{
 					"code": strconv.Itoa(http.StatusAccepted),
-					"host": "www.adevinta.com",
+					"host": "www.example.com",
 				})
 				assert.EqualValues(t, 1.0, metric.Histogram.GetSampleCount())
 			}

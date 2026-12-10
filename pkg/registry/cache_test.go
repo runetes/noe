@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adevinta/noe/pkg/metric_test_helpers"
+	"github.com/runetes/noe/pkg/metric_test_helpers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

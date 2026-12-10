@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/adevinta/noe/pkg/log"
+	"github.com/runetes/noe/pkg/log"
 	"github.com/spf13/afero"
 )
 

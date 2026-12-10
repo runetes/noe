@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/adevinta/noe/pkg/log"
-	"github.com/adevinta/noe/pkg/registry"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/runetes/noe/pkg/log"
+	"github.com/runetes/noe/pkg/registry"
 	"github.com/sirupsen/logrus"
 	admissionv1 "k8s.io/api/admission/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -307,7 +307,7 @@ func (h *Handler) updatePodSpec(ctx context.Context, namespace string, podLabels
 	}
 
 	var preferredArchIsDefault bool
-	preferredArch, preferredArchDefined := podLabels["arch.noe.adevinta.com/preferred"]
+	preferredArch, preferredArchDefined := podLabels["arch.noe.runetes.dev/preferred"]
 	if preferredArch != "" && !h.isArchSupported(preferredArch) {
 		log.DefaultLogger.WithContext(ctx).WithField("preferredArch", preferredArch).Println("ignoring unsupported user preferred architecture")
 		preferredArch = ""

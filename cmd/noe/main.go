@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adevinta/noe/pkg/httputils"
-	"github.com/adevinta/noe/pkg/log"
+	"github.com/runetes/noe/pkg/httputils"
+	"github.com/runetes/noe/pkg/log"
 
-	"github.com/adevinta/noe/pkg/arch"
-	"github.com/adevinta/noe/pkg/controllers"
-	"github.com/adevinta/noe/pkg/registry"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/runetes/noe/pkg/arch"
+	"github.com/runetes/noe/pkg/controllers"
+	"github.com/runetes/noe/pkg/registry"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"

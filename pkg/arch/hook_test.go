@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adevinta/noe/pkg/metric_test_helpers"
-	"github.com/adevinta/noe/pkg/registry"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/runetes/noe/pkg/metric_test_helpers"
+	"github.com/runetes/noe/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gomodules.xyz/jsonpatch/v2"
@@ -342,7 +342,7 @@ func TestHookSucceedsWhenPreferredArchUnavailable(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "test",
 				Name:      "object",
-				Labels:    map[string]string{"arch.noe.adevinta.com/preferred": "arm64"},
+				Labels:    map[string]string{"arch.noe.runetes.dev/preferred": "arm64"},
 			},
 
 			Spec: v1.PodSpec{
@@ -384,7 +384,7 @@ func TestHookSucceedsWhenPreferredArchUnschedulable(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: "test",
 				Name:      "object",
-				Labels:    map[string]string{"arch.noe.adevinta.com/preferred": "arm64"},
+				Labels:    map[string]string{"arch.noe.runetes.dev/preferred": "arm64"},
 			},
 
 			Spec: v1.PodSpec{
@@ -404,6 +404,36 @@ func TestHookSucceedsWhenPreferredArchUnschedulable(t *testing.T) {
 		resp.Patches,
 		archNodeSelectorPatchForArchs("amd64"),
 	)
+}
+
+func TestHookHonorsPodPreferredArchLabel(t *testing.T) {
+	resp := runWebhookTest(
+		t,
+		NewHandler(
+			fake.NewClientBuilder().Build(),
+			RegistryFunc(func(ctx context.Context, imagePullSecret, image string) ([]registry.Platform, error) {
+				return []registry.Platform{
+					{OS: "linux", Architecture: "arm64"},
+					{OS: "linux", Architecture: "amd64"},
+				}, nil
+			}),
+			WithArchitecture("amd64"),
+			WithOS("linux"),
+		),
+		&v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "test",
+				Name:      "object",
+				Labels:    map[string]string{"arch.noe.runetes.dev/preferred": "arm64"},
+			},
+			Spec: v1.PodSpec{
+				Containers: []v1.Container{{Image: "ubuntu"}},
+			},
+		},
+	)
+	assert.True(t, resp.Allowed)
+	require.Len(t, resp.Patches, 1)
+	assert.Equal(t, map[string]interface{}{"kubernetes.io/arch": "arm64"}, resp.Patches[0].Value)
 }
 
 func TestHookHonorsDefaultPreferredArch(t *testing.T) {

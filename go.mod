@@ -1,4 +1,4 @@
-module github.com/adevinta/noe
+module github.com/runetes/noe
 
 go 1.24.5
 

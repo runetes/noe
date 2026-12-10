@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/adevinta/noe/pkg/log"
 	"github.com/pelletier/go-toml/v2"
+	"github.com/runetes/noe/pkg/log"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/afero"
 )

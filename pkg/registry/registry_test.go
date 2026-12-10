@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adevinta/noe/pkg/httputils"
-	"github.com/adevinta/noe/pkg/metric_test_helpers"
+	"github.com/runetes/noe/pkg/httputils"
+	"github.com/runetes/noe/pkg/metric_test_helpers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -161,7 +161,7 @@ func TestListGithubArch(t *testing.T) {
 
 func TestListGithubNoeArch(t *testing.T) {
 	// This image requires the application/vnd.oci.image.manifest.v1+json Accept header to successfully return all architectures
-	platforms, err := DefaultRegistry.ListArchs(context.Background(), "", "ghcr.io/adevinta/noe:latest")
+	platforms, err := DefaultRegistry.ListArchs(context.Background(), "", "ghcr.io/runetes/noe:latest")
 	require.NoError(t, err)
 	require.NotNil(t, platforms)
 	assert.Contains(t, platforms, Platform{Architecture: "amd64", OS: "linux"})
