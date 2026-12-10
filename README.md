@@ -1,294 +1,155 @@
-# Noe: Kubernetes Mutating Webhook for Node Architecture Selection
+# Noe: Kubernetes mutating webhook for node architecture selection
 
-Noe is a [Kubernetes mutating webhook](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/) that dynamically assigns node architectures to match the requirements of container images within a Pod. It simplifies mixed-architecture deployments (e.g. ARM and x86) by ensuring that Pods are scheduled on nodes capable of executing all their images.
+Noe is a [mutating webhook](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/) for clusters that mix CPU architectures, such as amd64 and arm64.
+When a pod is created, it reads from the registry which architectures each image was built for, and keeps the pod off nodes that cannot run it.
+You no longer write `nodeSelector` entries for architecture by hand.
+
+Maturity: [Experimental](https://runetes.dev/#maturity). Noe is a community fork of [adevinta/noe](https://github.com/adevinta/noe).
 
 ![Overview diagram](/noe_global_diagram.svg)
 
-## Features
+## Prerequisites
 
-- Automatically adjusts node affinities based on container images' supported architectures
-- Improves deployment efficiency by removing the need for manual node selector configuration
-- Facilitates seamless mixed-architecture deployments by ensuring compatibility between ARM and x86 nodes
+- A Kubernetes cluster with [cert-manager](https://cert-manager.io/docs/installation/). The chart creates a self-signed `Issuer` for the webhook certificate.
+- Helm, Docker with Buildx, and a registry your cluster can pull from.
 
-## Running Tests
+## Install
 
-Run all tests using the following command:
+This fork has no release and no image you can pull anonymously, so the chart's default `ghcr.io/runetes/noe:latest` does not work for you.
+Build the image and install the chart from a clone:
 
 ```bash
-go test ./...
+git clone https://github.com/runetes/noe.git
+cd noe
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t registry.example.com/noe:v1 --push .
+helm upgrade --install noe ./charts/noe \
+  --namespace noe --create-namespace \
+  --set image.registry=registry.example.com \
+  --set image.repository=noe \
+  --set image.tag=v1
 ```
 
-## Installing Noe
+The chart mounts `/var/lib/kubelet/config.json` from the node. If your nodes do not have that file, Noe's pod does not start: add `--set 'dockerConfigPathCandidates=null'`.
 
-Noe provides a [Helm](https://helm.sh/) chart, available exclusively from the code repository. The simplest way to install it is to use [ArgoCD](https://argo-cd.readthedocs.io/en/stable/) and define an application such as:
+With Argo CD, point an Application at `path: charts/noe` and set the same three image values.
+
+## Example
+
+Create any pod. This server-side dry run goes through the webhook without creating it:
+
+```bash
+kubectl run probe --image=nginx --dry-run=server -o jsonpath='{.spec.nodeSelector}'
+```
+
+```text
+{"kubernetes.io/arch":"amd64"}
+```
+
+Noe picks as follows:
+
+- If every image supports the preferred architecture (`amd64` by default), it sets `nodeSelector: kubernetes.io/arch`.
+- Otherwise it adds a required node affinity listing the architectures all images share.
+- If the images share none, the pod is rejected with `could not find a common image architecture across all containers`.
+- A pod that already has a `nodeName`, an architecture selector or affinity, or a `metadata.name` field affinity keeps it.
+
+To prefer another architecture for one workload, label its pod template:
 
 ```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
 spec:
-  source:
-    repoURL: https://github.com/runetes/noe.git
-    path: charts/noe
-    targetRevision: HEAD
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+        arch.noe.runetes.dev/preferred: arm64
+    spec:
+      containers:
+      - name: web
+        image: nginx
 ```
 
-### Helm chart values
+If an image has no arm64 build, the pod gets the common architectures instead and the API server returns the warning `could not select preferred arch: arm64`.
 
-Noe's Helm chart is designed to work in standard configurations.
-Below is a comprehensive guide on how to customize the Helm chart values to
-match your Kubernetes configuration.
+**Noe also deletes pods.** A pod running on a node whose OS and architecture one of its images does not offer, with no architecture choice of its own, is deleted so its owner recreates it. A pod with no owner is not recreated. `Ready` pods are skipped, except StatefulSet pods. No flag turns this off.
 
-### Customise Noe deployed image
+## Configure
 
-This section defines the Docker image details used by the deployment.
+| Chart value | Default | Effect |
+|---|---|---|
+| `image.registry`, `image.repository`, `image.tag` | `ghcr.io`, `runetes/noe`, `latest` | Image to run. Override all three. |
+| `schedulableArchitectures` | `[]` (all) | Architectures Noe may pick. Must include `amd64`, see Known limitations. |
+| `proxies` | `[]` | Query a mirror, for example `docker.io=docker-proxy.company.corp`. The pod's image reference is not changed. |
+| `privateRegistries` | `[]` | Registry host patterns, such as `*.example.com`, never queried anonymously. |
+| `ha.enabled` | `false` | 2 replicas, leader election, a PodDisruptionBudget and anti-affinity across hosts. |
+| `kubeletConfig.binDir`, `.configDir`, `.config` | unset | Kubelet credential provider plugins on the node. |
+| `dockerConfigPathCandidates` | `[/var/lib/kubelet/config.json]` | Node files mounted for registry credentials. |
+| `containerdConfigPathCandidates` | `[/etc/containerd]` | Node directories mounted. Noe only reads `/etc/containerd`. |
 
-```yaml
-image:
-  registry: ghcr.io
-  repository: runetes/noe
-  tag: latest
-```
+`deployment`, `pod`, `serviceaccount`, `issuer`, `certificate`, `mutatingwebhookconfiguration`, `clusterrole` and `clusterrolebinding` each accept `labels` and `annotations`.
 
-### Manage docker registries rate limits
+For private images Noe tries the pod's `imagePullSecrets`, then the node-level credentials above, then anonymous access.
 
-Forces the use of registry proxies for specific images.
-This helps better manage the requests to public docker registries and prevent
-requests to be rate limited, or suffer from registries downtime.
+The chart does not expose these binary flags: `--preferred-arch` (`amd64`), `--system-os` (`linux`), `--metrics-addr` (`:8080`), `--health-probe-addr` (`:8081`), `--cert-dir` (`./`).
 
-Default:
+The chart grants Noe read access to nodes and **every Secret in the cluster**, plus pod deletion. The webhook covers pods in all namespaces with `failurePolicy: Ignore`.
 
-```yaml
-proxies: []
-```
-
-Example:
-```yaml
-proxies:
-  - docker.io=docker-proxy.company.corp
-  - quay.io=quay-proxy.company.corp
-```
-
-### Further pod scheduling constraints
-
-#### Ensure pod and nodes have similar labels
-
-Specify a list of label names that pods must have in common with the node they run on.
-Those labels constraints are added to the node selectors computed by the architectures
-images supports.
-
-Default:
-
-```yaml
-matchNodeLabels: []
-```
-
-Example:
-```yaml
-matchNodeLabels:
-  - kubernetes.io/arch
-  - failure-domain.beta.kubernetes.io/region
-```
-
-With this configuration, a pod with label `failure-domain.beta.kubernetes.io/region=eu-west-3`
-would only be scheduled on nodes with label `failure-domain.beta.kubernetes.io/region=eu-west-3`.
-Pods without any `failure-domain.beta.kubernetes.io/region` label will be scheduled on any node.
-
-#### Restrict image architectures
-
-List of architectures that can be scheduled. Any other architecture supported by images will be ignored.
-
-Default:
-
-```yaml
-schedulableArchitectures: []
-```
-
-Example:
-
-```yaml
-schedulableArchitectures:
-  - amd64
-  - arm64
-```
-
-### Configuring accesses to private images
-
-While Noe handles the `imagePullSecret` fields, it can also be configured to transparently authenticate
-requests to private registries.
-Because of its design, it considers that node-level private registry authentication is consistent across the whole cluster.
-
-#### kubeletConfig
-
-Configuration for the kubelet credentials configuration.
-All those paths will automatically be mounted from the host to noe's container
-so Noe can retrieve image configurations.
-
-Default:
-
-```yaml
-kubeletConfig:
-```
-
-Example:
-
-```yaml
-kubeletConfig:
-  binDir: /etc/eks/image-credential-provider
-  configDir: /etc/eks/image-credential-provider
-  config: config.json
-```
-
-#### containerdConfigPathCandidates
-
-Paths to the containerd configuration files.
-All those paths will automatically be mounted from the host to noe's container
-so Noe can retrieve image configurations.
-
-Default:
-
-```yaml
-containerdConfigPathCandidates:
-  - /etc/containerd
-```
-
-#### dockerConfigPathCandidates
-
-This setting specifies the possible paths where the configuration files
-using the Docker format can be found on the host.
-Specifying those values will automatically mount the host paths inside
-Noe's containers.
-
-Default:
-
-```yaml
-dockerConfigPathCandidates:
-  - /var/lib/kubelet/config.json
-```
-
-### Additional metadata
-
-You can customize the labels and annotations of Kubernetes objects as followed.
-Customizable objects are: `pod`, `issuer`, `certificate`, `mutatingwebhookconfiguration`, `rolebinding`, `clusterrole`, `clusterrolebinding`, `serviceaccount`, `deployment`
-
-Default:
-
-```yaml
-pod:
-  # labels:
-  #   some: label
-  # annotations:
-  #   some: annotations
-```
-
-Example:
-```yaml
-pod:
-  labels:
-    app: my-application
-  annotations:
-    prometheus.io/scrape: "true"
-    prometheus.io/port: "8080"
-```
-
-## Hinting preferred and supported target architectures
-
-By default, Noe will automatically select the appropriate architecture when only one is supported by all the containers in the Pod. 
-If more than one is available, Noe will select the system-defined preferred one if available. This preference can be chosen in the command line for Noe (defaults to `amd64` if unspecified): 
-```
-./noe -preferred-arch amd64
-```
-
-This preference can also be overridden at the Pod level by adding the label:
-```
-labels:
-  arch.noe.runetes.dev/preferred: amd64
-```
-
-Noe will always prioritize a running Pod, so if the preference is not supported by all the containers in the Pod, the common architecture will be selected.
-
-You can restrict the acceptable common architectures in the command line for Noe:
-```
-./noe -cluster-schedulable-archs amd64,arm64
-```
-
-If you specify both a preferred architecture and a list of supported architectures in the command line, the default architecture must be part of the list. Otherwise Noe will fail to start.
-
-If a preferred architecture is specified at the Pod level and is not compatible with the supported architectures listed in the command line, it will be ignored.
-
-## Troubleshooting guide
-
-
-### Image inspection
-
-This guide explain how to inspect container images to verify the supported architectures in case Noe's selection is not as expected.
-
-1. Authenticate with the registry (if required)
+## Check and troubleshoot
 
 ```bash
-# in case of using docker
-docker login <registry-url>
+kubectl -n noe rollout status deployment/noe
+kubectl -n noe logs deployment/noe
+kubectl get events -A --field-selector reason=AutomaticNodeSelectorInjection
+kubectl get events -A --field-selector reason=PlatformMismatch
 ```
 
-2. Inspect the manifest
+Metrics are on port 8080 at `/metrics`. Start with `noe_hook_arch_selector_injected_total`, `noe_hook_registry_errors_total` and `noe_pods_deletion_total`.
 
-```bash
-docker manifest inspect <regitry>/<repository>/<image>:<tag>
-```
+| You see | Likely cause |
+|---|---|
+| Noe's pod stuck in `ContainerCreating` | The certificate Secret is missing (is cert-manager running?), or a mounted node file does not exist. |
+| Pods admitted unchanged | Noe is unreachable or slow, or every image lookup failed. |
+| Pod rejected at creation | The images Noe could read share no allowed architecture. |
+| One image ignored in the choice | Its lookup failed; Noe decided from the others. |
 
-for example:
+To check what an image supports yourself (run `docker login` first for a private registry):
 
 ```bash
 docker manifest inspect docker.io/fluent/fluent-bit:2.1.10
 ```
 
-You should find the detail such as
+Look at `manifests[].platform.architecture` and `.os`.
 
-```json
-{
-"manifests": [
-  {
-    "platform": {
-      "architecture": "amd64",
-      "os": "linux"
-    }
-  },
-  {
-    "platform": {
-      "architecture": "arm64",
-      "os": "linux"
-    }
-  }
-]
-}
-```
+## Known limitations
 
-## High Availability (HA) Deployment
+- Private images on registries that issue bearer tokens (Docker Hub, GHCR) fail the lookup: Noe requests the token without your credentials.
+- An image published as a single manifest, without a manifest list or index, is assumed to be `linux/amd64`, even if it is arm64.
+- The `matchNodeLabels` chart value is ignored: the chart never passes `--match-node-labels`.
+- `schedulableArchitectures` without `amd64` stops Noe at startup, because the preferred architecture stays `amd64` and the chart cannot change it.
+- On a pod that already has required node affinity terms, Noe appends a new term. Terms are ORed, so the pod can still match the old ones and skip the constraint.
+- DaemonSet pods are not constrained, because their affinity already names a node.
+- Lookups are cached for one hour, so a re-pushed tag is noticed late.
 
-Noe supports High Availability deployment with leader election to ensure zero-downtime webhook processing.
-
-### HA Architecture
-
-- **Webhook Component**: All replicas actively process admission requests (load balanced by Kubernetes service)  
-- **Controller Component**: Only the leader processes pod reconciliation/eviction (followers standby)
-
-### Configuration
-
-```yaml
-ha:
-  enabled: true  # Automatically: 2 replicas + leader election + PDB
-```
-
-**When `ha.enabled=true`:**
-- Automatically sets `replicas: 2`
-- Enables leader election with sensible defaults
-- Creates PodDisruptionBudget with `minAvailable: 1`
-- Adds pod anti-affinity rules to spread replicas across nodes
-
-**When `ha.enabled=false` (default):**  
-- Single replica deployment
-- No leader election overhead
-- Suitable for development/testing
 ## Documentation
 
-<https://noe.runetes.dev/>, built from [`site/`](site/) and published by
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml) on a push to `main`.
+<https://noe.runetes.dev/> has the full flag and metric reference. It is built from [`site/`](site/).
+
+## Develop
+
+```bash
+go test ./...
+helm template ./charts/noe -f ./charts/noe/values-test-full.yaml
+```
+
+Some tests in `pkg/registry` call public registries and need network access.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE-CONTRIBUTIONS.md](CODE-CONTRIBUTIONS.md) before opening a pull request.
+
+## Licence
+
+[MIT](LICENSE), copyright Adevinta. See also [DISCLAIMER.md](DISCLAIMER.md).
