@@ -145,7 +145,7 @@ func TestListGoogleUSArch(t *testing.T) {
 	assert.Contains(t, platforms, Platform{Architecture: "amd64", OS: "linux"})
 }
 func TestListGoogleArch(t *testing.T) {
-	platforms, err := DefaultRegistry.ListArchs(context.Background(), "", "gcr.io/kubebuilder/kube-rbac-proxy:v0.4.1")
+	platforms, err := DefaultRegistry.ListArchs(context.Background(), "", "gcr.io/distroless/static:latest")
 	require.NoError(t, err)
 	require.NotNil(t, platforms)
 	assert.Contains(t, platforms, Platform{Architecture: "amd64", OS: "linux"})
