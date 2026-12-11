@@ -67,7 +67,8 @@ jobs:
     - run: |
         git fetch origin "${{ github.base_ref }}"
         # Ensure the chart meets requirements 
-        ct lint --remote origin --target-branch "${{ github.base_ref }}" --charts ./charts/noe 
+        # No version increment check: publishing sets the chart version (hack/package-chart.sh)
+        ct lint --remote origin --target-branch "${{ github.base_ref }}" --charts ./charts/noe --check-version-increment=false
         # Ensure the chart can be rendered with default values set and the generated yaml is coherent
         helm template ./charts/noe
         # Ensure the chart can be rendered with all values set and the generated yaml is coherent

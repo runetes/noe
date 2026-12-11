@@ -102,17 +102,11 @@ spec:
 
         <section id="start">
           <h2>Get started</h2>
-          <p>You need a cluster with <a href="https://cert-manager.io/docs/installation/">cert-manager</a> installed (the chart creates a self-signed <code>Issuer</code> for the webhook certificate), Helm, Docker with Buildx, and a registry your cluster can pull from.</p>
-          <p>No image or chart repository is published for this fork. Build the image and install the chart from a clone:</p>
-<pre><code><span class="prompt">$ </span>git clone https://github.com/runetes/noe
-<span class="prompt">$ </span>cd noe
-<span class="prompt">$ </span>docker buildx build --platform linux/amd64,linux/arm64 \
-    -t registry.example.com/noe:v1 --push .
-<span class="prompt">$ </span>helm upgrade --install noe ./charts/noe \
-    --namespace noe --create-namespace \
-    --set image.registry=registry.example.com \
-    --set image.repository=noe \
-    --set image.tag=v1</code></pre>
+          <p>You need a cluster with <a href="https://cert-manager.io/docs/installation/">cert-manager</a> installed (the chart creates a self-signed <code>Issuer</code> for the webhook certificate) and Helm.</p>
+          <p>Install the chart from <code>ghcr.io</code>, with <code>X.Y.Z</code> a <a href="https://github.com/runetes/noe/releases">release</a> that has a chart:</p>
+<pre><code><span class="prompt">$ </span>helm upgrade --install noe oci://ghcr.io/runetes/charts/noe --version X.Y.Z \
+    --namespace noe --create-namespace</code></pre>
+          <p>A release's chart runs that release's image. Version <code>0.0.0-latest</code> follows <code>main</code>. See <a href="https://github.com/runetes/noe/blob/main/docs/releases.md">releases and versions</a>.</p>
           <p>By default the chart mounts <code>/var/lib/kubelet/config.json</code> from the node as a file. If your nodes do not have it, noe's pod does not start: add <code>--set 'dockerConfigPathCandidates=null'</code>.</p>
           <h3>Check that it works</h3>
           <p>A server-side dry run goes through admission webhooks without creating the pod:</p>
@@ -150,7 +144,7 @@ spec:
             <table>
               <thead><tr><th scope="col">Value and default</th><th scope="col">What it does</th></tr></thead>
               <tbody>
-                <tr><td><code>image.registry</code> <code>ghcr.io</code><br><code>image.repository</code> <code>runetes/noe</code><br><code>image.tag</code> <code>latest</code></td><td>Image to run. Override all three, nothing is published at the default.</td></tr>
+                <tr><td><code>image.registry</code> <code>ghcr.io</code><br><code>image.repository</code> <code>runetes/noe</code><br><code>image.tag</code> <code>latest</code></td><td>Image to run. These are the defaults in git; a published chart defaults to the image of the commit or release it was packaged from.</td></tr>
                 <tr><td><code>ha.enabled</code> <code>false</code></td><td>Two replicas, leader election, a PodDisruptionBudget with <code>minAvailable: 1</code> and preferred anti-affinity across hosts.</td></tr>
                 <tr><td><code>dockerConfigPathCandidates</code> <code>[/var/lib/kubelet/config.json]</code></td><td>Node files mounted into noe. Each must exist on the node.</td></tr>
                 <tr><td><code>containerdConfigPathCandidates</code> <code>[/etc/containerd]</code></td><td>Node directories mounted into noe. It only reads <code>/etc/containerd</code>.</td></tr>
@@ -241,7 +235,7 @@ spec:
 <pre><code><span class="prompt">$ </span>go test ./...
 <span class="prompt">$ </span>go test -tags=license -v . -run TestLicenses
 <span class="prompt">$ </span>helm template ./charts/noe -f ./charts/noe/values-test-full.yaml</code></pre>
-          <p>Some tests in <code>pkg/registry</code> call public registries, so they need network access and can fail for reasons outside your change. The test for <code>ghcr.io/runetes/noe</code> fails while that image is not published.</p>
+          <p>Some tests in <code>pkg/registry</code> call public registries, so they need network access and can fail for reasons outside your change.</p>
           <p>Read the <a href="https://github.com/runetes/noe/blob/main/CODE-CONTRIBUTIONS.md">code contribution guide</a> before opening a pull request.</p>
         </section>
       </article>
