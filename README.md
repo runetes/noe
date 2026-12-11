@@ -20,7 +20,16 @@ go test ./...
 
 ## Installing Noe
 
-Noe provides a [Helm](https://helm.sh/) chart, available exclusively from the code repository. The simplest way to install it is to use [ArgoCD](https://argo-cd.readthedocs.io/en/stable/) and define an application such as:
+Noe provides a [Helm](https://helm.sh/) chart, published as an OCI artifact:
+
+```bash
+helm upgrade --install noe oci://ghcr.io/runetes/charts/noe --version X.Y.Z \
+  --namespace noe --create-namespace
+```
+
+A release's chart runs that release's image. Version `0.0.0-latest` follows `main`. See [releases and versions](docs/releases.md).
+
+With [ArgoCD](https://argo-cd.readthedocs.io/en/stable/), you can also follow the code repository and define an application such as:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
